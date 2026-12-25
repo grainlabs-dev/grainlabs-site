@@ -9,6 +9,10 @@ export const LETTERS: [string, number][] = [
 ];
 export const GRAIN_PATH = "M20 2C29 2 34 22 34 52C34 80 28 98 19 98C10 98 6 80 6 52C6 22 11 2 20 2Z";
 
+/** The part of that space the wordmark and its opening animation use. */
+export const BOX = { x: 180, y: 150, w: 960, h: 460 };
+export const INK = { left: 466, right: 1120 }; // the finished wordmark's edges
+
 const GAP = 56.3; // how far "gra" slides to let the grain in
 const SCALE = 1.1506;
 const END = { x: 717.29, y: 488.24, r: 8 };

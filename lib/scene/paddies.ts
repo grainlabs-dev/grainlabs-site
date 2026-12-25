@@ -22,7 +22,7 @@ type Strip = { top: number; height: number; nx: number; ny: number; base: Float6
 type Parts = { land: HTMLElement; back: SVGSVGElement; hero: HTMLElement; foot: HTMLElement; sections: HTMLElement[] };
 
 export function createPaddies({ land, back, hero, foot, sections }: Parts, drift: number) {
-  let strips: Strip[] = [], scale = 1, headroom = 60; // headroom: space kept for the docked header, px
+  let strips: Strip[] = [], scale = 1, headroom = 60;
 
   function heightAt(px: number, py: number) {
     const x = (px + 40) / scale, y = (py + 40) / scale, s = SEED * 7, q = 120 * noise(x / 500, y / 420, s + 5);
@@ -123,11 +123,11 @@ export function createPaddies({ land, back, hero, foot, sections }: Parts, drift
   const opensAt = (c: Clearing, vh: number) => Math.min(c.y - vh * 0.56, c.y - c.b - headroom);
 
   return {
-    /** Size the page, choose where each section sits, and draw everything. */
-    build(w: number, vh: number) {
+    /** Size the page, choose where each section sits, and draw everything. header: height kept clear for it, px. */
+    build(w: number, vh: number, header: number) {
       scale = Math.max(0.6, Math.min(1.2, w / 1300));
       const snap = (v: number) => Math.ceil(v / CELL) * CELL, pad = w < 760 ? 26 : 64;
-      headroom = w < 760 ? 112 : 60;
+      headroom = header;
       land.innerHTML = "";
       strips = [];
       let top = snap(vh * 1.3);

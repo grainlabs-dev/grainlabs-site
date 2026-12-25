@@ -1,11 +1,12 @@
 import { clamp, ease, mix, seg } from "./math";
 import { createPaddies } from "./paddies";
-import { BASELINE, createWordmark, DURATION, FONT_SIZE, taglineOpacity } from "./wordmark";
+import { BASELINE, BOX, createWordmark, DURATION, FONT_SIZE, INK, taglineOpacity } from "./wordmark";
 
 // Scrolling docks the wordmark, tagline, date and tabs into a header. All sizes in px unless noted.
 const TRAVEL = 0.9; // share of a screen height the move takes
 const LINE = 38; // baseline of the docked header
 const DOCKED_SIZE = 34; // wordmark font size once docked
+const HEADER = 60; // height of the docked header, for one row
 const TAGLINE_BASELINE = 652; // where the tagline starts, in wordmark units
 
 type Caption = { el: HTMLElement; base: number; width: number; docked: number };
@@ -27,8 +28,9 @@ export function mountScene(root: HTMLElement): () => void {
 
   const tagline = part<HTMLElement | null>("tagline"), established = part<HTMLElement | null>("established"); // both optional
   const tabs = part("tabs"), bar = part("bar");
-  const stage = part<SVGGElement>("stage"), sections = parts("section"), links = [...tabs.querySelectorAll("a")];
+  const mark = part<SVGSVGElement>("mark"), sections = parts("section"), links = [...tabs.querySelectorAll("a")];
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const touch = matchMedia("(pointer: coarse)").matches;
   const poseWordmark = createWordmark(part<SVGPathElement>("grain"), parts<SVGTextElement>("letter"));
   const paddies = createPaddies(
     { land: part("land"), back: part<SVGSVGElement>("back"), hero: part("hero"), foot: part("foot"), sections },
@@ -37,7 +39,7 @@ export function mountScene(root: HTMLElement): () => void {
 
   const cleanup = new AbortController(), { signal } = cleanup;
   let frame = 0, time = 0, built = { w: 0, h: 0 };
-  let m: ReturnType<typeof measure>;
+  let m: ReturnType<typeof measure>, glide: Animation | undefined;
 
   function measureCaption(el: HTMLElement, size: number, dockedSize: number, maxWidth = Infinity): Caption {
     el.style.transform = "none";
@@ -62,12 +64,41 @@ export function mountScene(root: HTMLElement): () => void {
     const tabsWidth = tabs.offsetWidth - 24;
     // does the date fit between the docked wordmark and the tabs?
     const estFits = !!est && !narrow && w - pad - tabsWidth - 32 - est.width * est.docked >= w / 2 + 90;
-    return { w, h, u, markScale, pad, narrow, note, est, tabsWidth, estFits };
+
+    // The wordmark docks in the centre, or on the left if the tabs need the room, or below them as a last resort
+    const small = Math.min(markScale, DOCKED_SIZE / FONT_SIZE), tabsLeft = w - pad - tabsWidth - 16;
+    const centred = w / 2 + (INK.right - 800) * small <= tabsLeft || (!!note && !narrow);
+    const stacked = !centred && pad + (INK.right - INK.left) * small > tabsLeft;
+    const dockX = centred || stacked ? w / 2 : pad + (800 - INK.left) * small, row = stacked ? 40 : 0;
+    mark.style.width = `${BOX.w * markScale}px`;
+    mark.style.height = `${BOX.h * markScale}px`;
+    const header = HEADER + row + (note && narrow ? 24 : 0);
+    return { w, h, u, markScale, small, dockX, row, header, pad, narrow, note, est, tabsWidth, estFits };
+  }
+
+  /** Where the wordmark sits once it is e of the way to the header. */
+  function markAt(e: number) {
+    const { w, h, markScale, small, dockX, row } = m, k = mix(markScale, small, e);
+    const cx = mix(w / 2, dockX, e), cy = mix(h / 2, LINE + row - (BASELINE - 500) * small, e);
+    return `translate(${cx + (BOX.x - 800) * k}px,${cy + (BOX.y - 500) * k}px) scale(${k / markScale})`;
+  }
+
+  /** On touch screens, let the browser tie the wordmark to the scroll itself: it stays smooth while the paddies redraw. */
+  function glideMark() {
+    glide?.cancel();
+    glide = undefined;
+    const Timeline = (window as { ScrollTimeline?: new (options: object) => AnimationTimeline }).ScrollTimeline;
+    if (!touch || !Timeline || !("rangeStart" in Animation.prototype)) return;
+    const transform = Array.from({ length: 41 }, (_, i) => markAt(ease(i / 40)));
+    glide = mark.animate({ transform }, {
+      fill: "both", timeline: new Timeline({ source: document.documentElement, axis: "block" }),
+      rangeStart: "0px", rangeEnd: `${TRAVEL * m.h}px`,
+    } as KeyframeAnimationOptions);
   }
 
   /** Place everything for the current scroll position. */
   function layout() {
-    const { w, h, u, markScale, pad, narrow, note, est, tabsWidth, estFits } = m;
+    const { w, h, u, markScale, dockX, row, header, pad, narrow, note, est, tabsWidth, estFits } = m;
     const y = Math.max(0, scrollY), p = clamp(y / (TRAVEL * h)), e = ease(p);
 
     const current = paddies.update(y, h, calm);
@@ -76,9 +107,7 @@ export function mountScene(root: HTMLElement): () => void {
       else a.removeAttribute("aria-current");
     }
 
-    const small = Math.min(markScale, DOCKED_SIZE / FONT_SIZE), k = mix(markScale, small, e);
-    const cy = mix(h / 2, LINE + (narrow ? 40 : 0) - (BASELINE - 500) * small, e);
-    stage.setAttribute("transform", `translate(${w / 2} ${cy}) scale(${k}) translate(-800 -500)`);
+    if (!glide) mark.style.transform = markAt(e);
 
     // The tagline starts centred under the wordmark. It docks at the left of the header along a quarter
     // ellipse, (cos(-t), sin(-t)) for t from PI/2 to PI: left first, out of the way, then up.
@@ -87,8 +116,8 @@ export function mountScene(root: HTMLElement): () => void {
       let x: number, line: number;
       if (narrow) {
         // no room beside the tabs on phones: stay under the wordmark
-        x = (w - note.width * s) / 2;
-        line = mix(y0, LINE + 64, e);
+        x = mix((w - note.width) / 2, dockX < w / 2 ? pad : (w - note.width * s) / 2, e);
+        line = mix(y0, LINE + row + 24, e);
       } else {
         const t = (Math.PI / 2) * (1 + e), x0 = (w - note.width) / 2;
         x = x0 + (x0 - pad) * Math.cos(-t);
@@ -106,8 +135,9 @@ export function mountScene(root: HTMLElement): () => void {
     }
 
     // Soft blur, so content stays clear of the header
-    bar.style.height = narrow ? "180px" : "100px";
+    bar.style.height = `${header + 40}px`;
     bar.style.opacity = `${ease(seg(p, 0.75, 1))}`;
+    bar.style.visibility = p > 0.75 ? "" : "hidden"; // a blur costs time even when it is see-through
   }
 
   const texts = [tagline, established, tabs, ...sections.map((s) => s.querySelector("article"))].filter((el) => el !== null);
@@ -115,12 +145,15 @@ export function mountScene(root: HTMLElement): () => void {
   let builtFor = "";
 
   function refresh(rebuild = false) {
-    m = measure();
     // ignore small height changes, such as phone address bars sliding away
-    if (rebuild || m.w !== built.w || Math.abs(m.h - built.h) >= 130) {
+    const resized = document.documentElement.clientWidth !== built.w || Math.abs(innerHeight - built.h) >= 130;
+    if (touch && !rebuild && !resized) return;
+    m = measure();
+    if (rebuild || resized) {
       built = { w: m.w, h: m.h };
-      paddies.build(m.w, m.h);
+      paddies.build(m.w, m.h, m.header);
     }
+    glideMark();
     builtFor = textSize();
     layout();
   }
@@ -173,6 +206,7 @@ export function mountScene(root: HTMLElement): () => void {
   return () => {
     cleanup.abort();
     cancelAnimationFrame(frame);
+    glide?.cancel();
     delete root.dataset.ready;
   };
 }

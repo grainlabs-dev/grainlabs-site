@@ -6,8 +6,9 @@ const serif = STIX_Two_Text({ subsets: ["latin"], weight: "400", display: "block
 const sans = Inter({ subsets: ["latin"], display: "block", variable: "--font-sans" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://grainlabs.dev"),
   title: "grainlabs",
-  description: "Interpretability",
+  description: "Grain Labs",
 };
 export const viewport: Viewport = { themeColor: "#F6F5F1" };
 

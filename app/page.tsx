@@ -13,7 +13,7 @@ export default function Home() {
 
       <div className="hero" data-part="hero" />
       <main>
-        <section id="about" data-part="section">
+        <section id="about" data-part="section" data-x="0.3">
           <article>
             <h2>About</h2>
             <p>We are a developing AI Safety lab based in Dallas.</p>
@@ -25,8 +25,7 @@ export default function Home() {
           <article>
             <h2>DAISY</h2>
             <p>The <b>D</b>allas <b>AI</b> <b>S</b>afet<b>Y</b> (DAISY) community is one centered on fostering relevant AI Safety discussion.</p>
-            <p>Want to join?</p>
-            <a href="https://tally.so/r/Eq0eal"><span>Sign-up</span></a>
+            <a href="https://tally.so/r/Eq0eal"><span>Want to join?</span></a>
           </article>
         </section>
       </main>

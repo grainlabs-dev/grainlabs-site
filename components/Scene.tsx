@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { GRAIN_PATH, LETTERS } from "@/lib/scene/wordmark";
+import { BOX, GRAIN_PATH, LETTERS } from "@/lib/scene/wordmark";
 import { mountScene } from "@/lib/scene/scene";
 
 // The drawing layers around the page's text. Everything that moves is handled by mountScene.
@@ -17,11 +17,9 @@ export default function Scene({ children }: { children: React.ReactNode }) {
       <div className="sky" aria-hidden="true"><svg data-part="back" /></div>
       <div className="land" data-part="land" aria-hidden="true" />
       <div className="bar" data-part="bar" />
-      <svg className="mark" aria-hidden="true">
-        <g data-part="stage">
-          {LETTERS.map(([letter], i) => <text key={i} data-part="letter">{letter}</text>)}
-          <path data-part="grain" d={GRAIN_PATH} />
-        </g>
+      <svg className="mark" data-part="mark" viewBox={`${BOX.x} ${BOX.y} ${BOX.w} ${BOX.h}`} aria-hidden="true">
+        {LETTERS.map(([letter], i) => <text key={i} data-part="letter">{letter}</text>)}
+        <path data-part="grain" d={GRAIN_PATH} />
       </svg>
       {children}
     </div>
