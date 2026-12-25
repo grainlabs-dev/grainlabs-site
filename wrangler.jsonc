@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers: serves the static build in out/. "name" must match the Worker's name in the dashboard.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "grainlabs-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
