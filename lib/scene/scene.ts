@@ -1,0 +1,178 @@
+import { clamp, ease, mix, seg } from "./math";
+import { createPaddies } from "./paddies";
+import { BASELINE, createWordmark, DURATION, FONT_SIZE, taglineOpacity } from "./wordmark";
+
+// Scrolling docks the wordmark, tagline, date and tabs into a header. All sizes in px unless noted.
+const TRAVEL = 0.9; // share of a screen height the move takes
+const LINE = 38; // baseline of the docked header
+const DOCKED_SIZE = 34; // wordmark font size once docked
+const TAGLINE_BASELINE = 652; // where the tagline starts, in wordmark units
+
+type Caption = { el: HTMLElement; base: number; width: number; docked: number };
+
+/** Distance from the top of the window to an element's text baseline. */
+function baseline(el: Element) {
+  const probe = document.createElement("b");
+  probe.style.cssText = "display:inline-block;width:0;height:0";
+  el.prepend(probe);
+  const y = probe.getBoundingClientRect().bottom;
+  probe.remove();
+  return y;
+}
+
+/** Wire up the page. Returns a function that undoes it. */
+export function mountScene(root: HTMLElement): () => void {
+  const part = <T extends Element | null = HTMLElement>(name: string) => root.querySelector(`[data-part="${name}"]`) as T;
+  const parts = <T extends Element = HTMLElement>(name: string) => [...root.querySelectorAll<T>(`[data-part="${name}"]`)];
+
+  const tagline = part<HTMLElement | null>("tagline"), established = part<HTMLElement | null>("established"); // both optional
+  const tabs = part("tabs"), bar = part("bar");
+  const stage = part<SVGGElement>("stage"), sections = parts("section"), links = [...tabs.querySelectorAll("a")];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const poseWordmark = createWordmark(part<SVGPathElement>("grain"), parts<SVGTextElement>("letter"));
+  const paddies = createPaddies(
+    { land: part("land"), back: part<SVGSVGElement>("back"), hero: part("hero"), foot: part("foot"), sections },
+    calm ? 1 : 0.6, // how fast the back layer scrolls, relative to the page
+  );
+
+  const cleanup = new AbortController(), { signal } = cleanup;
+  let frame = 0, time = 0, built = { w: 0, h: 0 };
+  let m: ReturnType<typeof measure>;
+
+  function measureCaption(el: HTMLElement, size: number, dockedSize: number, maxWidth = Infinity): Caption {
+    el.style.transform = "none";
+    el.style.fontSize = `${size}px`;
+    if (el.offsetWidth > maxWidth) el.style.fontSize = `${(size *= maxWidth / el.offsetWidth)}px`;
+    return { el, base: baseline(el), width: el.offsetWidth, docked: Math.min(1, dockedSize / size) };
+  }
+
+  /** Sizes that only change with the window, the fonts or the text. */
+  function measure() {
+    const w = document.documentElement.clientWidth, h = innerHeight, u = Math.min(w / 1600, h / 1000);
+    const markScale = Math.min(Math.max(w / 1600, Math.min(w, 560) / 900), h / 1000);
+    const pad = Math.max(80 * u, 20), narrow = w < 760;
+    const note = tagline && measureCaption(tagline, Math.max(30.4 * markScale, 13), 15, w - 40);
+    const est = established && measureCaption(established, Math.max(22.4 * u, 11), 12);
+    if (note && !narrow) note.docked = Math.min(note.docked, (w / 2 - 85 - pad) / note.width); // stay clear of the docked wordmark
+
+    // Tabs share the captions' baseline and right margin (12px is the tab's own padding)
+    tabs.style.transform = "none";
+    const drop = links.length ? LINE - baseline(links[0].firstElementChild!) : 0;
+    tabs.style.transform = `translate(${12 - pad}px,${drop}px)`;
+    const tabsWidth = tabs.offsetWidth - 24;
+    // does the date fit between the docked wordmark and the tabs?
+    const estFits = !!est && !narrow && w - pad - tabsWidth - 32 - est.width * est.docked >= w / 2 + 90;
+    return { w, h, u, markScale, pad, narrow, note, est, tabsWidth, estFits };
+  }
+
+  /** Place everything for the current scroll position. */
+  function layout() {
+    const { w, h, u, markScale, pad, narrow, note, est, tabsWidth, estFits } = m;
+    const y = Math.max(0, scrollY), p = clamp(y / (TRAVEL * h)), e = ease(p);
+
+    const current = paddies.update(y, h, calm);
+    for (const a of links) {
+      if (a.hash === `#${current}`) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+    }
+
+    const small = Math.min(markScale, DOCKED_SIZE / FONT_SIZE), k = mix(markScale, small, e);
+    const cy = mix(h / 2, LINE + (narrow ? 40 : 0) - (BASELINE - 500) * small, e);
+    stage.setAttribute("transform", `translate(${w / 2} ${cy}) scale(${k}) translate(-800 -500)`);
+
+    // The tagline starts centred under the wordmark. It docks at the left of the header along a quarter
+    // ellipse, (cos(-t), sin(-t)) for t from PI/2 to PI: left first, out of the way, then up.
+    if (note) {
+      const s = mix(1, note.docked, e), y0 = h / 2 + (TAGLINE_BASELINE - 500) * markScale;
+      let x: number, line: number;
+      if (narrow) {
+        // no room beside the tabs on phones: stay under the wordmark
+        x = (w - note.width * s) / 2;
+        line = mix(y0, LINE + 64, e);
+      } else {
+        const t = (Math.PI / 2) * (1 + e), x0 = (w - note.width) / 2;
+        x = x0 + (x0 - pad) * Math.cos(-t);
+        line = LINE - (y0 - LINE) * Math.sin(-t);
+      }
+      note.el.style.transform = `translate(${x}px,${line - note.base * s}px) scale(${s})`;
+      note.el.style.opacity = `${taglineOpacity(time)}`;
+    }
+
+    // The date docks beside the tabs, or fades out if there is no room
+    if (est) {
+      const q = mix(1, est.docked, e), side = estFits ? (tabsWidth + 32) * ease(seg(p, 0.45, 0.95)) : 0;
+      est.el.style.transform = `translate(${-pad - side}px,${mix(h - Math.max(83 * u, 72), LINE, e) - est.base * q}px) scale(${q})`;
+      est.el.style.opacity = `${estFits ? 1 : 1 - ease(seg(e, 0.16, 0.3))}`;
+    }
+
+    // Soft blur, so content stays clear of the header
+    bar.style.height = narrow ? "180px" : "100px";
+    bar.style.opacity = `${ease(seg(p, 0.75, 1))}`;
+  }
+
+  const texts = [tagline, established, tabs, ...sections.map((s) => s.querySelector("article"))].filter((el) => el !== null);
+  const textSize = () => texts.map((el) => `${el.offsetWidth}x${el.offsetHeight}`).join();
+  let builtFor = "";
+
+  function refresh(rebuild = false) {
+    m = measure();
+    // ignore small height changes, such as phone address bars sliding away
+    if (rebuild || m.w !== built.w || Math.abs(m.h - built.h) >= 130) {
+      built = { w: m.w, h: m.h };
+      paddies.build(m.w, m.h);
+    }
+    builtFor = textSize();
+    layout();
+  }
+
+  function goTo(id: string, smooth: boolean) {
+    const top = paddies.scrollTarget(id, innerHeight);
+    if (top !== null) scrollTo({ top, behavior: smooth && !calm ? "smooth" : "instant" });
+    return top !== null;
+  }
+
+  function play() {
+    const start = performance.now();
+    const tick = (now: number) => {
+      time = Math.min(DURATION, Math.max(0, (now - start) / 1000));
+      poseWordmark(time);
+      layout();
+      if (time < DURATION) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+  }
+
+  document.fonts.ready.then(() => {
+    if (signal.aborted) return;
+    if (calm) time = DURATION;
+    poseWordmark(time);
+    refresh(true);
+    root.dataset.ready = "";
+    if (location.hash) goTo(location.hash.slice(1), false);
+
+    addEventListener("scroll", layout, { passive: true, signal });
+    addEventListener("resize", () => refresh(), { signal });
+    addEventListener("hashchange", () => goTo(location.hash.slice(1), false), { signal });
+    tabs.addEventListener("click", (event) => {
+      const link = (event.target as Element).closest("a");
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if (goTo(link.hash.slice(1), true)) {
+        event.preventDefault();
+        history.replaceState(null, "", link.hash); // shareable, without filling up the Back button
+      }
+    }, { signal });
+
+    // Re-measure when the text changes size, e.g. while editing app/page.tsx
+    const observer = new ResizeObserver(() => { if (textSize() !== builtFor) refresh(true); });
+    for (const el of texts) observer.observe(el);
+    signal.addEventListener("abort", () => observer.disconnect());
+
+    if (!calm) play();
+  });
+
+  return () => {
+    cleanup.abort();
+    cancelAnimationFrame(frame);
+    delete root.dataset.ready;
+  };
+}
